@@ -37,6 +37,8 @@ final class Library {
     private(set) var searches: [String]
     private(set) var progress: [String: Double] = [:]
     private(set) var failures: [String: String] = [:]
+    /// The songs of `failures`, to try again.
+    private(set) var failed: [Track] = []
 
     @ObservationIgnored private var byID: [String: Download] = [:]
     @ObservationIgnored private var active: Set<String> = []
@@ -119,7 +121,7 @@ final class Library {
 
     func download(_ tracks: [Track]) {
         for t in tracks where byID[t.id] == nil && !pending.contains(where: { $0.id == t.id }) {
-            failures[t.id] = nil
+            clearFailure(t.id)
             pending.append(t)
         }
         save()
@@ -148,7 +150,7 @@ final class Library {
         if active.contains(id) { Core.cancelDownload(id) }
         pending.removeAll { $0.id == id }
         progress[id] = nil
-        failures[id] = nil
+        clearFailure(id)
         if let d = byID.removeValue(forKey: id) {
             try? FileManager.default.removeItem(at: Self.folder.appending(path: d.file))
             try? FileManager.default.removeItem(at: Self.folder.appending(path: "\(id).jpg"))
@@ -171,7 +173,19 @@ final class Library {
         for t in pending { remove(t.id) }
         for d in downloads { remove(d.id) }
         failures = [:]
+        failed = []
         save()
+    }
+
+    private func clearFailure(_ id: String) {
+        failures[id] = nil
+        failed.removeAll { $0.id == id }
+    }
+
+    /// Whether any of these is on its way.
+    func isBusy(_ tracks: [Track]) -> Bool {
+        let ids = Set(pending.map(\.id))
+        return tracks.contains { ids.contains($0.id) }
     }
 
     /// Start what's waiting, a couple at a time.
@@ -220,7 +234,10 @@ final class Library {
                 try? FileManager.default.removeItem(at: Self.folder.appending(path: "\(t.id).jpg"))
             }
         } catch {
-            if pending.contains(where: { $0.id == t.id }) { failures[t.id] = error.localizedDescription }
+            if pending.contains(where: { $0.id == t.id }) {
+                failures[t.id] = error.localizedDescription
+                failed.append(t)
+            }
         }
         active.remove(t.id)
         progress[t.id] = nil

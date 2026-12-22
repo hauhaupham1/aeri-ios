@@ -158,6 +158,8 @@ struct MoodGrid: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
+            // Something to appear, so that the loading below starts.
+            if groups.isEmpty { Color.clear.frame(height: 1) }
             ForEach(groups, id: \.self) { g in
                 VStack(alignment: .leading, spacing: 10) {
                     Text(g.title).font(.title3.bold())

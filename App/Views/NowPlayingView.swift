@@ -92,7 +92,7 @@ struct NowPlayingView: View {
         HStack(spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
-                    Text(t.title).font(.title2.bold()).lineLimit(1)
+                    Text(t.title).font(.title2.bold()).lineLimit(1).accessibilityIdentifier("now-title")
                     if t.explicit { ExplicitBadge() }
                 }
                 Button { if let id = t.artists.first(where: { $0.id != nil })?.id { Navigator.shared.open(.artist(id)) } } label: {

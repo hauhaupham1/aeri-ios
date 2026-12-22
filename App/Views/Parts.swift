@@ -121,7 +121,7 @@ struct TrackRow: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("track")
             Menu { TrackMenu(track: track) } label: {
-                Image(systemName: "ellipsis").foregroundStyle(.secondary).frame(width: 32, height: 44).contentShape(.rect)
+                Image(systemName: "ellipsis").foregroundStyle(Color.white.opacity(0.55)).frame(width: 32, height: 44).contentShape(.rect)
             }
             .accessibilityLabel("More for \(track.title)")
         }
@@ -195,6 +195,28 @@ struct CardRow: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// The Play and Shuffle pair, and their like.
+struct Pill: ButtonStyle {
+    var filled = false
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .labelStyle(PillLabel())
+            .font(.headline)
+            .foregroundStyle(Color.white)
+            .frame(maxWidth: .infinity).frame(height: 46)
+            .background(filled ? Color.accent : .white.opacity(0.13), in: .capsule)
+            .opacity(configuration.isPressed ? 0.7 : enabled ? 1 : 0.4)
+    }
+}
+
+private struct PillLabel: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 7) { configuration.icon; configuration.title.lineLimit(1).minimumScaleFactor(0.8) }.padding(.horizontal, 8)
     }
 }
 

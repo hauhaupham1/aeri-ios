@@ -31,6 +31,7 @@ targets:
         CFBundleDisplayName: Aeri
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSAppTransportSecurity: { NSAllowsLocalNetworking: true }
         UIBackgroundModes: [audio]
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
@@ -44,7 +45,7 @@ targets:
   AeriUITests:
     type: bundle.ui-testing
     platform: iOS
-    sources: [UITests]
+    sources: [{ path: UITests, excludes: [fixtures, server.py] }]
     dependencies: [{ target: Aeri }]
     settings:
       base:

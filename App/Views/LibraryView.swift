@@ -22,7 +22,7 @@ struct LibraryView: View {
                                 }
                                 Spacer(minLength: 0)
                                 let share = library.share(of: c.tracks)
-                                if share < 1 { Ring(share: share).frame(width: 16, height: 16) }
+                                if share < 1 { if library.isBusy(c.tracks) { Ring(share: share).frame(width: 16, height: 16) } else { Image(systemName: "exclamationmark.circle").foregroundStyle(.yellow).accessibilityLabel("Not all downloaded") } }
                             }
                             .contentShape(.rect)
                         }
@@ -68,10 +68,9 @@ private struct SongList: View {
                 TextField("Find in this list", text: $filter).textFieldStyle(.roundedBorder).autocorrectionDisabled()
             }
             HStack(spacing: 12) {
-                Button { Player.shared.play(shown) } label: { Label("Play", systemImage: "play.fill").frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent)
-                Button { Player.shared.play(shown, shuffle: true) } label: { Label("Shuffle", systemImage: "shuffle").frame(maxWidth: .infinity) }.buttonStyle(.bordered)
+                Button { Player.shared.play(shown) } label: { Label("Play", systemImage: "play.fill") }.buttonStyle(Pill(filled: true))
+                Button { Player.shared.play(shown, shuffle: true) } label: { Label("Shuffle", systemImage: "shuffle") }.buttonStyle(Pill())
             }
-            .controlSize(.large)
             .disabled(shown.isEmpty)
         }
         .rowStyle()
@@ -117,11 +116,19 @@ struct DownloadsView: View {
                 }
                 .rowStyle()
             }
+            if !library.failed.isEmpty {
+                Section("Couldn't download \(library.failed.count)") {
+                    if let why = library.failed.first.flatMap({ library.failures[$0.id] }) { Text(why).font(.footnote).foregroundStyle(.secondary) }
+                    Button("Try again", systemImage: "arrow.clockwise") { library.download(library.failed) }
+                    ForEach(library.failed) { t in TrackRow(track: t) { Player.shared.playWithRadio(t) } }
+                }
+                .rowStyle()
+            }
             if !library.downloads.isEmpty { SongList(tracks: library.downloads.map(\.track)) }
         }
         .listStyle(.plain)
         .overlay {
-            if library.downloads.isEmpty, library.pending.isEmpty {
+            if library.downloads.isEmpty, library.pending.isEmpty, library.failed.isEmpty {
                 ContentUnavailableView("No downloads yet", systemImage: "arrow.down.circle", description: Text("Download a song from its menu, or a whole album or playlist from its page. They play without a connection."))
             }
         }

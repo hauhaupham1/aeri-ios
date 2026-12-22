@@ -51,6 +51,8 @@ final class Player {
     /// Fresh links asked for the entry that's playing, after its own stopped working.
     @ObservationIgnored private var retries: (entry: UUID?, count: Int) = (nil, 0)
     @ObservationIgnored private var failuresInRow = 0
+    /// The listener chose the current song, rather than the queue coming to it.
+    @ObservationIgnored private var picked = false
     @ObservationIgnored private var seeking = false
     @ObservationIgnored private var interrupted = false
     @ObservationIgnored private var artwork: (id: String, art: MPMediaItemArtwork)?
@@ -83,6 +85,7 @@ final class Player {
             index = min(max(start, 0), queue.count - 1)
         }
         failuresInRow = 0
+        picked = true
         load()
     }
 
@@ -126,6 +129,7 @@ final class Player {
         guard let i = queue.firstIndex(where: { $0.id == entry }) else { return }
         index = i
         failuresInRow = 0
+        picked = true
         load()
     }
 
@@ -211,6 +215,7 @@ final class Player {
         }
         failuresInRow = 0
         index = i
+        picked = true
         load()
     }
 
@@ -218,6 +223,7 @@ final class Player {
         if position > 4 || index == 0 { return seek(to: 0) }
         index -= 1
         failuresInRow = 0
+        picked = true
         load()
     }
 
@@ -407,8 +413,9 @@ final class Player {
         loading = false
         problem = "Couldn't play “\(entry.track.title)”. \(why)"
         failuresInRow += 1
-        // On to the next one, but not through a whole queue while offline.
-        if failuresInRow < 3, let i = following(skipping: true), i != index {
+        // A song that was picked stays, to try again. In the queue's own course it goes on to
+        // the next one, but not through a whole queue while offline.
+        if !picked, failuresInRow < 3, let i = following(skipping: true), i != index {
             index = i
             load()
         } else {
@@ -521,6 +528,7 @@ final class Player {
         }
         let ready = av.items().contains { ObjectIdentifier($0) != item && items[ObjectIdentifier($0)]?.entry == queue[i].id }
         index = i
+        picked = false
         items[item] = nil
         if ready {
             position = 0

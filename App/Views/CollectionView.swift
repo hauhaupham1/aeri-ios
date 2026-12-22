@@ -49,17 +49,16 @@ private struct CollectionPage: View {
             .font(.subheadline.weight(.medium))
             if !list.subtitle.isEmpty { Text(list.subtitle).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center) }
             HStack(spacing: 12) {
-                Button { play(at: 0) } label: { Label("Play", systemImage: "play.fill").frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent)
-                Button { play(at: 0, shuffle: true) } label: { Label("Shuffle", systemImage: "shuffle").frame(maxWidth: .infinity) }.buttonStyle(.bordered)
+                Button { play(at: 0) } label: { Label("Play", systemImage: "play.fill") }.buttonStyle(Pill(filled: true))
+                Button { play(at: 0, shuffle: true) } label: { Label("Shuffle", systemImage: "shuffle") }.buttonStyle(Pill())
                 downloadButton
                 Menu {
                     Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") { Player.shared.playNext(list.tracks) }
                     Button("Add to queue", systemImage: "text.append") { Player.shared.addToQueue(list.tracks) }
                     if let mix = list.mix { Button("Start radio", systemImage: "dot.radiowaves.left.and.right") { Player.shared.playMix(mix) } }
-                } label: { Image(systemName: "ellipsis").frame(width: 40, height: 40).background(.white.opacity(0.1), in: .circle) }
+                } label: { Image(systemName: "ellipsis").foregroundStyle(.white).frame(width: 40, height: 40).background(.white.opacity(0.1), in: .circle) }
                     .accessibilityLabel("More")
             }
-            .controlSize(.large)
             .padding(.top, 8)
         }
         .frame(maxWidth: .infinity)
@@ -69,18 +68,19 @@ private struct CollectionPage: View {
     private var downloadButton: some View {
         let saved = library.isSaved(list.id)
         let share = saved ? library.share(of: list.tracks) : 0
+        let coming = saved && library.isBusy(list.tracks)
         return Button {
-            if saved, share >= 1 || library.pending.contains(where: { p in list.tracks.contains { $0.id == p.id } }) { asking = true } else { download() }
+            if saved, share >= 1 || coming { asking = true } else { download() }
         } label: {
             Group {
-                if busy { ProgressView() } else if saved, share < 1 { Ring(share: share).frame(width: 18, height: 18) } else {
+                if busy { ProgressView() } else if coming { Ring(share: share).frame(width: 18, height: 18) } else if saved, share < 1 { Image(systemName: "arrow.clockwise").foregroundStyle(.yellow) } else {
                     Image(systemName: saved ? "checkmark" : "arrow.down").foregroundStyle(saved ? Color.accent : .white)
                 }
             }
             .frame(width: 40, height: 40).background(.white.opacity(0.1), in: .circle)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(saved ? "Remove download" : "Download all")
+        .accessibilityLabel(!saved ? "Download all" : share >= 1 ? "Remove download" : coming ? "Cancel download" : "Try the rest again")
         .accessibilityIdentifier("download-all")
     }
 

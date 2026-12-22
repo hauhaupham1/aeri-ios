@@ -60,6 +60,7 @@ jobs:
         run: |
           set -o pipefail
           id=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([x['udid'] for k in sorted(d) if 'iOS' in k for x in d[k] if x['name'].startswith('iPhone')][-1])")
+          python3 UITests/server.py & 
           xcodebuild test -project Aeri.xcodeproj -scheme Aeri -destination "id=$id" -derivedDataPath build/sim -resultBundlePath build/result.xcresult \
             ARCHS=arm64 CODE_SIGNING_ALLOWED=NO | tee test.log | grep -E 'error|AUDIO|NOTE|Test Case|TEST|BUILD'
       - name: Its pictures

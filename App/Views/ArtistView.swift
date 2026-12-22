@@ -17,13 +17,12 @@ struct ArtistView: View {
                     if let n = a.monthly_audience { Text("\(n.formatted(.number.notation(.compactName))) monthly listeners").font(.subheadline).foregroundStyle(.secondary) }
                     HStack(spacing: 12) {
                         if !a.top.isEmpty {
-                            Button { Player.shared.play(a.top) } label: { Label("Play", systemImage: "play.fill").frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent)
+                            Button { Player.shared.play(a.top) } label: { Label("Play", systemImage: "play.fill") }.buttonStyle(Pill(filled: true))
                         }
                         if let mix = a.mix {
-                            Button { Player.shared.playMix(mix) } label: { Label("Radio", systemImage: "dot.radiowaves.left.and.right").frame(maxWidth: .infinity) }.buttonStyle(.bordered)
+                            Button { Player.shared.playMix(mix) } label: { Label("Radio", systemImage: "dot.radiowaves.left.and.right") }.buttonStyle(Pill())
                         }
                     }
-                    .controlSize(.large)
                     .padding(.top, 6)
                 }
                 .frame(maxWidth: .infinity)

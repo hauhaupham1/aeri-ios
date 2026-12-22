@@ -65,7 +65,12 @@ enum Core {
     static func artist(_ id: String) async throws -> ArtistPage { try await ask("artist", ["id": id]) }
     static func moods() async throws -> [MoodGroup] { try await ask("moods") }
     static func mood(_ params: String) async throws -> MoodPage { try await ask("mood", ["params": params]) }
-    static func stream(_ id: String) async throws -> StreamInfo { try await ask("stream", ["id": id]) }
+    static func stream(_ id: String) async throws -> StreamInfo {
+        #if DEBUG
+        if let s = TestAudio.stream(id) { return s }
+        #endif
+        return try await ask("stream", ["id": id])
+    }
 
     static func releases(_ s: ReleaseSource) async throws -> ReleasePage {
         let source: [String: Any] = ["browse_id": s.browse_id, "params": s.params, "continuation": s.continuation ?? NSNull(), "single": s.single]
@@ -97,7 +102,10 @@ enum Core {
     }
 
     static func download(_ id: String, stem: URL, progress: @escaping @Sendable (Double) -> Void) async throws -> SavedFile {
-        try await ask("download", ["id": id, "stem": stem.path(percentEncoded: false)], progress: progress)
+        #if DEBUG
+        if let f = try await TestAudio.download(to: stem) { return f }
+        #endif
+        return try await ask("download", ["id": id, "stem": stem.path(percentEncoded: false)], progress: progress)
     }
 
     static func cancelDownload(_ id: String) {
