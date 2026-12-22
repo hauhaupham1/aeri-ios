@@ -44,9 +44,7 @@ jobs:
           gh release create "$tag" build/Aeri.ipa --target "$GITHUB_SHA" --title "Aeri for iPhone, build ${{ github.run_number }}" \
             --notes "Install Aeri.ipa with AltStore or SideStore: see the README."
 
-  # Only when asked for (Actions › Build › Run workflow): Mac minutes are limited.
   test:
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[test]')
     runs-on: macos-26
     timeout-minutes: 40
     steps:
