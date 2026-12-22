@@ -24,18 +24,27 @@ final class AeriUITests: XCTestCase {
         return until()
     }
 
+    private func search(_ words: String) throws -> XCUIElement {
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 20))
+        field.tap()
+        field.typeText(words + "\n")
+        let track = app.buttons["track"].firstMatch
+        if !track.waitForExistence(timeout: 30) {
+            picture("x-search")
+            if app.buttons["Try again"].exists { app.buttons["Try again"].tap() }
+            try XCTSkipUnless(track.waitForExistence(timeout: 30), "YouTube Music didn't answer this machine")
+        }
+        return track
+    }
+
     /// Playing, going on to the next song, seeking, pausing, downloading and playing what's
     /// downloaded, with audio from UITests/server.py.
     func testPlayback() throws {
         app.launchEnvironment["AERI_TEST_AUDIO"] = "http://127.0.0.1:8765"
         app.launch()
         app.tabBars.buttons["Search"].tap()
-        let field = app.searchFields.firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 20))
-        field.tap()
-        field.typeText("hozier\n")
-        let track = app.buttons["track"].firstMatch
-        XCTAssertTrue(track.waitForExistence(timeout: 40))
+        let track = try search("hozier")
         track.tap()
         let mini = app.buttons["mini-player"]
         XCTAssertTrue(mini.waitForExistence(timeout: 10))
@@ -61,7 +70,7 @@ final class AeriUITests: XCTestCase {
         XCTAssertTrue(wait(20) { title.label != second && seconds(position) >= 2 }, "Skipping plays the next")
         picture("p2-skipped")
 
-        app.swipeDown(velocity: .fast)
+        app.buttons["close-player"].firstMatch.tap()
         sleep(1)
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'More for'")).firstMatch.tap()
         sleep(1)
@@ -93,18 +102,13 @@ final class AeriUITests: XCTestCase {
         app.launchEnvironment["AERI_TEST_AUDIO"] = "http://127.0.0.1:8765"
         app.launch()
         app.tabBars.buttons["Search"].tap()
-        let field = app.searchFields.firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 20))
-        field.tap()
-        field.typeText("hozier take me to church\n")
-        let track = app.buttons["track"].firstMatch
-        XCTAssertTrue(track.waitForExistence(timeout: 40))
+        let track = try search("hozier take me to church")
         track.tap()
         app.buttons["mini-player"].tap()
         app.buttons["lyrics"].firstMatch.tap()
         sleep(9)
         picture("l1-lyrics")
-        app.swipeDown(velocity: .fast)
+        app.buttons["close-player"].firstMatch.tap()
         sleep(1)
 
         app.tabBars.buttons["Library"].tap()
@@ -177,7 +181,7 @@ final class AeriUITests: XCTestCase {
         sleep(2)
         picture("5-queue")
         app.buttons["queue"].tap()
-        app.swipeDown(velocity: .fast)
+        app.buttons["close-player"].firstMatch.tap()
         sleep(1)
 
         app.buttons["Albums"].firstMatch.tap()

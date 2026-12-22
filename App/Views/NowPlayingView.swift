@@ -64,7 +64,11 @@ struct NowPlayingView: View {
             if let t = player.current {
                 let side = min(g.size.width - 56, g.size.height * 0.46)
                 VStack(spacing: 0) {
-                    Capsule().fill(.white.opacity(0.35)).frame(width: 38, height: 5).padding(.top, 10)
+                    Button { Navigator.shared.nowPlaying = false } label: {
+                        Capsule().fill(.white.opacity(0.35)).frame(width: 38, height: 5).padding(.horizontal, 40).padding(.top, 10).padding(.bottom, 8).contentShape(.rect)
+                    }
+                    .buttonStyle(.plain).padding(.bottom, -8)
+                    .accessibilityLabel("Close player").accessibilityIdentifier("close-player")
                     if showing == .queue {
                         queue(t)
                     } else if showing == .lyrics {
