@@ -50,7 +50,7 @@ struct HomeView: View {
         more = true
         Task {
             defer { more = false }
-            guard let next = try? await Core.homeMore(token) else { return page?.next = nil }
+            guard let next = try? await Core.homeMore(token) else { page?.next = nil; return }
             guard page?.next == token else { return }
             page?.shelves += next.shelves
             page?.next = next.shelves.isEmpty ? nil : next.next

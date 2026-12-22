@@ -140,7 +140,7 @@ struct SearchView: View {
         more = true
         Task {
             defer { more = false }
-            guard let p = try? await Core.searchMore(token) else { return results?.next = nil }
+            guard let p = try? await Core.searchMore(token) else { results?.next = nil; return }
             guard results?.next == token else { return }
             results?.tracks += p.tracks
             results?.next = p.tracks.isEmpty ? nil : p.next
