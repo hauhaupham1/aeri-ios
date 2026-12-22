@@ -1,0 +1,5 @@
+/build/
+/core/target/
+/Aeri.xcodeproj/
+/App/Info.plist
+.DS_Store

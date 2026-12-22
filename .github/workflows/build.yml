@@ -1,0 +1,70 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ipa:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            core/target
+          key: core-${{ hashFiles('core/Cargo.lock') }}
+      - run: brew install xcodegen && xcodegen
+      - name: Build the app, unsigned
+        run: |
+          set -o pipefail
+          xcodebuild -project Aeri.xcodeproj -scheme Aeri -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' -derivedDataPath build/device \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CURRENT_PROJECT_VERSION=${{ github.run_number }} build | tee build.log | grep -E 'error|warning: unre|BUILD' 
+      - name: Pack the .ipa
+        run: |
+          mkdir -p build/Payload && cp -R build/device/Build/Products/Release-iphoneos/Aeri.app build/Payload/
+          cd build && zip -qry Aeri.ipa Payload && ls -lh Aeri.ipa
+      - uses: actions/upload-artifact@v4
+        with: { name: Aeri.ipa, path: build/Aeri.ipa }
+      - name: Publish it
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          tag="build-${{ github.run_number }}"
+          gh release create "$tag" build/Aeri.ipa --target "$GITHUB_SHA" --title "Aeri for iPhone, build ${{ github.run_number }}" \
+            --notes "Install Aeri.ipa with AltStore or SideStore: see the README."
+
+  test:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            core/target
+          key: core-sim-${{ hashFiles('core/Cargo.lock') }}
+      - run: brew install xcodegen && xcodegen
+      - name: Use it in a simulated iPhone
+        run: |
+          set -o pipefail
+          id=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([x['udid'] for k in sorted(d) if 'iOS' in k for x in d[k] if x['name'].startswith('iPhone')][-1])")
+          xcodebuild test -project Aeri.xcodeproj -scheme Aeri -destination "id=$id" -derivedDataPath build/sim -resultBundlePath build/result.xcresult \
+            ARCHS=arm64 CODE_SIGNING_ALLOWED=NO | tee test.log | grep -E 'error|AUDIO|NOTE|Test Case|TEST|BUILD'
+      - name: Its pictures
+        if: always()
+        run: xcrun xcresulttool export attachments --path build/result.xcresult --output-path build/pictures || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: pictures, path: build/pictures }
