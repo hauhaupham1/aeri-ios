@@ -33,7 +33,10 @@ pub mod i18n {
     pub fn text(id: &'static str) -> &'static str {
         match id {
             "backend-region" | "backend-proxy-region" => "YouTube Music isn't available in this country",
-            "backend-signed-out" => "Signed out",
+            "backend-signed-out" => "Your YouTube sign-in has expired. Sign in again",
+            "backend-cookie-no-sapisid" => "Google's sign-in didn't finish. Try again",
+            "player-lyrics-original-retimed" => "LRCLib (retimed)",
+            "lyrics-source-local-file" => "File",
             "backend-bot-check" => "YouTube wants to check this connection isn't a bot. Try another network, or again later",
             "nav-from-library" => "From your library",
             other => other,
@@ -117,31 +120,113 @@ pub mod proxy {
     }
 }
 
-/// This version doesn't sign in, so there's never a session to keep.
+/// The Google session, which the app keeps in the Keychain: it's handed in at `init`, and
+/// each change goes back through the callback.
 pub mod vault {
     use std::path::Path;
+    use std::sync::{Mutex, OnceLock};
+    static SLOT: Mutex<Option<Vec<u8>>> = Mutex::new(None);
+    pub static SAVE: OnceLock<Box<dyn Fn(Option<&[u8]>) + Send + Sync>> = OnceLock::new();
+
+    pub fn start(session: Option<Vec<u8>>) {
+        *SLOT.lock().unwrap() = session;
+    }
     pub fn get(_: &str, _: &Path) -> Option<Vec<u8>> {
-        None
+        SLOT.lock().unwrap().clone()
     }
-    pub fn set(_: &str, _: &Path, _: &[u8]) -> anyhow::Result<()> {
-        anyhow::bail!("signing in isn't supported")
+    pub fn set(_: &str, _: &Path, secret: &[u8]) -> anyhow::Result<()> {
+        *SLOT.lock().unwrap() = Some(secret.to_vec());
+        if let Some(save) = SAVE.get() {
+            save(Some(secret));
+        }
+        Ok(())
     }
-    pub fn delete(_: &str, _: &Path) {}
+    pub fn delete(_: &str, _: &Path) {
+        *SLOT.lock().unwrap() = None;
+        if let Some(save) = SAVE.get() {
+            save(None);
+        }
+    }
 }
 
-/// Only signed-in playback needs the solver.
-pub mod jsc {
-    pub struct Player {
-        pub sts: u32,
+/// The lyrics proxy needs no check; Better Lyrics' own API, which does, isn't asked.
+pub mod turnstile {
+    pub fn obtain(_: std::path::PathBuf) -> anyhow::Result<String> {
+        anyhow::bail!("not available here")
     }
-    pub struct Solver;
-    impl Solver {
-        pub async fn player(&self, _: &reqwest::Client) -> anyhow::Result<Player> {
-            anyhow::bail!("signing in isn't supported")
+}
+
+/// From Aeri's `cache.rs`.
+pub mod cache {
+    use std::path::Path;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::{Duration, SystemTime};
+
+    const STALE_TMP_AGE: Duration = Duration::from_secs(3600);
+    /// Write `bytes` to `path` whole: beside it first, then moved in, so a crash leaves no half
+    /// a file. The spare is named for this write alone, since two tasks can write one file at once.
+    /// If the write or the move fails, the spare goes.
+    pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+        static WRITES: AtomicU64 = AtomicU64::new(0);
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
         }
-        pub async fn solve(&self, _: &Player, _: Option<String>, _: Option<String>) -> anyhow::Result<(Option<String>, Option<String>)> {
-            anyhow::bail!("signing in isn't supported")
+        let tmp = path.with_extension(format!("{}.{}.tmp", std::process::id(), WRITES.fetch_add(1, Ordering::Relaxed)));
+        std::fs::write(&tmp, bytes).and_then(|()| std::fs::rename(&tmp, path)).inspect_err(|_| {
+            let _ = std::fs::remove_file(&tmp);
+        })
+    }
+
+    /// Mark `path` as just used: its modified time is what `trim` evicts by.
+    pub fn touch(path: &Path) {
+        if let Ok(f) = std::fs::File::options().write(true).open(path) {
+            let _ = f.set_modified(SystemTime::now());
         }
+    }
+
+    /// Keep a cache folder in bounds: leftovers of unfinished writes go (once older than
+    /// `STALE_TMP_AGE`, so a write under way is left alone), then entries (files
+    /// ending in `ext`) that `stale` says are no use, then the least recently used until the
+    /// entries take at most `cap` bytes. Returns how many were evicted for room, and the bytes left.
+    pub fn trim(dir: &Path, ext: &str, cap: u64, stale: impl Fn(&Path, &std::fs::Metadata) -> bool) -> (usize, u64) {
+        let Ok(rd) = std::fs::read_dir(dir) else { return (0, 0) };
+        let mut kept = Vec::new();
+        for e in rd.flatten() {
+            let path = e.path();
+            let Ok(meta) = e.metadata() else { continue };
+            if !meta.is_file() {
+                continue;
+            }
+            let name = e.file_name();
+            let name = name.to_string_lossy();
+            if !name.ends_with(ext) {
+                let old = meta.modified().ok().and_then(|m| m.elapsed().ok()).is_some_and(|age| age > STALE_TMP_AGE);
+                if name.ends_with(".tmp") && old {
+                    let _ = std::fs::remove_file(&path);
+                }
+                continue;
+            }
+            if stale(&path, &meta) {
+                let _ = std::fs::remove_file(&path);
+                continue;
+            }
+            kept.push((meta.modified().unwrap_or(SystemTime::UNIX_EPOCH), meta.len(), path));
+        }
+        let mut total: u64 = kept.iter().map(|k| k.1).sum();
+        let mut evicted = 0;
+        if total > cap {
+            kept.sort_by_key(|k| k.0);
+            for (_, len, path) in kept {
+                if total <= cap {
+                    break;
+                }
+                if std::fs::remove_file(&path).is_ok() {
+                    total -= len;
+                    evicted += 1;
+                }
+            }
+        }
+        (evicted, total)
     }
 }
 
@@ -155,16 +240,6 @@ pub mod link {
             _ if id.starts_with("UC") => Some(Target::Artist(owned)),
             _ => id.strip_prefix("VL").map(|list| Target::Playlist(list.to_owned())),
         }
-    }
-}
-
-pub mod hls {
-    pub struct MediaPlaylist {
-        pub segments: Vec<(f64, String)>,
-    }
-    /// Music videos' pictures, which this version doesn't show.
-    pub fn media_playlist(_: &reqwest::Url, _: &str) -> anyhow::Result<MediaPlaylist> {
-        anyhow::bail!("videos aren't supported")
     }
 }
 

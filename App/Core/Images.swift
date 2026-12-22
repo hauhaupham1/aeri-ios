@@ -51,6 +51,26 @@ final class Images {
 }
 
 extension UIImage {
+    /// The liveliest color in it, bright enough to stand out on the dark.
+    var vivid: Color? {
+        let n = 24
+        guard let cg = cgImage else { return nil }
+        var px = [UInt8](repeating: 0, count: n * n * 4)
+        guard let ctx = CGContext(data: &px, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: n, height: n))
+        // Hues weighed by how colorful their pixels are.
+        var hues = [(weight: CGFloat, h: CGFloat, s: CGFloat)](repeating: (0, 0, 0), count: 12)
+        for i in stride(from: 0, to: px.count, by: 4) {
+            var (h, s, b): (CGFloat, CGFloat, CGFloat) = (0, 0, 0)
+            UIColor(red: CGFloat(px[i]) / 255, green: CGFloat(px[i + 1]) / 255, blue: CGFloat(px[i + 2]) / 255, alpha: 1).getHue(&h, saturation: &s, brightness: &b, alpha: nil)
+            let w = s * b
+            let k = min(11, Int(h * 12))
+            hues[k] = (hues[k].weight + w, hues[k].h + h * w, hues[k].s + s * w)
+        }
+        guard let best = hues.max(by: { $0.weight < $1.weight }), best.weight > 0.12 * CGFloat(n * n) * 0.25 else { return nil }
+        return Color(hue: best.h / best.weight, saturation: min(0.72, max(0.4, best.s / best.weight)), brightness: 0.96)
+    }
+
     /// Its average color, brought to a brightness that white text reads on.
     var tint: Color? {
         guard let cg = cgImage else { return nil }

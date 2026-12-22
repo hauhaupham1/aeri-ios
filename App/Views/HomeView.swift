@@ -4,7 +4,8 @@ struct HomeView: View {
     @State private var page: HomePage?
     @State private var chip: Chip?
     @State private var more = false
-    @State private var reload = 0
+    @State private var account = Account.shared
+    private var reload: Int { account.version }
 
     var body: some View {
         Loading(key: "\(chip?.title ?? "")|\(reload)") { () -> HomePage in
@@ -16,6 +17,7 @@ struct HomeView: View {
         }
         .id("\(chip?.title ?? "")|\(reload)")
         .navigationTitle("Home")
+        .onChange(of: account.version) { page = nil; chip = nil }
     }
 
     private func feed(_ p: HomePage) -> some View {

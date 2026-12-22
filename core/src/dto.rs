@@ -78,6 +78,7 @@ pub fn collection(c: &Collection, next: Option<String>) -> Value {
     json!({
         "id": c.id, "is_album": c.is_album, "title": c.title, "subtitle": c.subtitle, "artists": c.artists,
         "description": c.description, "art": art(&c.thumbs), "tracks": tracks_of(c), "mix": c.mix, "count": c.count, "next": next,
+        "owned": c.owned, "save_id": c.save_id, "set_ids": c.set_ids,
     })
 }
 
@@ -97,6 +98,22 @@ pub fn artist(a: &ArtistPage) -> Value {
     }
     json!({
         "id": a.id, "name": a.name, "art": pick(&a.banner, 1080), "monthly_audience": a.monthly_audience, "mix": a.mix,
-        "description": a.description, "top": tracks(&a.top), "top_playlist": a.top_playlist, "shelves": shelves,
+        "description": a.description, "top": tracks(&a.top), "top_playlist": a.top_playlist, "subscribed": a.subscribed, "channel_id": a.channel_id, "shelves": shelves,
     })
+}
+
+/// Every source's lyrics, best first.
+pub fn lyrics(set: &crate::lyrics::LyricsSet) -> Value {
+    use crate::lyrics::{Sync, usable};
+    json!({ "sources": set.sources.iter().filter(|l| usable(l)).map(|l| json!({
+        "provider": l.provider.name(),
+        "key": l.provider.key(),
+        "sync": match l.sync { Sync::None => "none", Sync::Line => "line", Sync::Word => "word" },
+        "songwriters": l.songwriters,
+        "link": l.unison.as_ref().map(|u| u.song_url()),
+        "lines": l.lines.iter().map(|x| json!({
+            "start": x.start, "dur": x.dur, "text": x.text, "instrumental": x.instrumental, "agent": x.agent,
+            "parts": x.parts, "romanization": x.romanization, "translation": x.translations.first().map(|t| &t.1),
+        })).collect::<Vec<_>>(),
+    })).collect::<Vec<_>>() })
 }

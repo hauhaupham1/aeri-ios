@@ -16,7 +16,9 @@ targets:
   Aeri:
     type: application
     platform: iOS
-    sources: [App]
+    sources:
+      - { path: App, excludes: [Themes] }
+      - { path: App/Themes, type: folder }
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.hauhaupham1.aeri

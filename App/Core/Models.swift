@@ -75,6 +75,7 @@ struct SearchResults: Codable {
 struct TrackPage: Codable {
     var tracks: [Track]
     var next: String?
+    var set_ids: [String?]?
 }
 
 struct Suggestions: Codable {
@@ -95,6 +96,12 @@ struct MusicList: Codable, Hashable, Identifiable {
     var mix: String?
     var count: Int?
     var next: String?
+    /// The account's own, which it can change.
+    var owned: Bool?
+    /// The playlist's id that saves an album to the library.
+    var save_id: String?
+    /// Each song's place in a playlist, for taking it out.
+    var set_ids: [String?]?
 }
 
 struct ArtistPage: Codable {
@@ -106,6 +113,8 @@ struct ArtistPage: Codable {
     var description: String?
     var top: [Track]
     var top_playlist: String?
+    var subscribed: Bool?
+    var channel_id: String?
     var shelves: [Shelf]
 }
 
@@ -144,5 +153,58 @@ struct SavedFile: Codable {
     var duration_ms: Int
     var loudness_db: Double?
 }
+
+struct AccountInfo: Codable, Equatable {
+    struct Channel: Codable, Hashable {
+        var name: String
+        var handle: String?
+        var page_id: String?
+    }
+    var signed_in: Bool
+    var name: String?
+    var photo: String?
+    var premium: Bool?
+    var channels: [Channel]?
+    var channel: String?
+}
+
+struct AccountLibrary: Codable {
+    var playlists: [Card]
+    var albums: [Card]
+    var artists: [Card]
+}
+
+struct Rating: Codable { var liked: Bool? }
+struct SessionState: Codable { var ended: Bool }
+struct Created: Codable { var id: String }
+
+struct Lyrics: Codable, Hashable {
+    struct Part: Codable, Hashable {
+        var start: Int
+        var dur: Int
+        var text: String
+        /// Sung behind the lead.
+        var bg: Bool
+    }
+    struct Line: Codable, Hashable {
+        var start: Int
+        var dur: Int
+        var text: String
+        var instrumental: Bool
+        var agent: String?
+        var parts: [Part]
+        var romanization: String?
+        var translation: String?
+    }
+    enum Sync: String, Codable { case none, line, word }
+    var provider: String
+    var key: String
+    var sync: Sync
+    var songwriters: [String]
+    var link: String?
+    var lines: [Line]
+}
+
+struct LyricsSet: Codable { var sources: [Lyrics] }
 
 struct Nothing: Codable {}

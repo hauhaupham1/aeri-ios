@@ -443,3 +443,22 @@ pub async fn hls_segment_urls(http: &reqwest::Client, playlist: &str, user_agent
     anyhow::ensure!(!urls.is_empty(), "empty audio playlist");
     Ok(urls)
 }
+
+/// The AAC audio of a master playlist that may have it only with a picture: the audio on
+/// its own (234), else the smallest video whose sound is AAC-LC.
+pub fn audio_or_smallest(master: &str) -> Option<String> {
+    if let Some(u) = hls_audio_playlist(master, "234", None) {
+        return Some(u);
+    }
+    let mut lines = master.lines().map(str::trim);
+    let mut best: Option<(u64, String)> = None;
+    while let Some(l) = lines.next() {
+        let Some(inf) = l.strip_prefix("#EXT-X-STREAM-INF:") else { continue };
+        let Some(uri) = lines.next().filter(|u| !u.is_empty() && !u.starts_with('#')) else { continue };
+        let bandwidth = inf.split([',', ':']).find_map(|a| a.strip_prefix("BANDWIDTH=")?.parse().ok()).unwrap_or(u64::MAX);
+        if inf.contains("mp4a.40.2") && best.as_ref().is_none_or(|b| bandwidth < b.0) {
+            best = Some((bandwidth, uri.to_owned()));
+        }
+    }
+    best.map(|b| b.1)
+}

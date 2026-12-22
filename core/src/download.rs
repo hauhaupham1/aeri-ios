@@ -87,7 +87,11 @@ pub async fn save(http: &reqwest::Client, p: &Playback, stem: &Path, cancel: &At
     };
     let urls = innertube::hls_segment_urls(http, playlist, p.user_agent).await?;
     let parts = all(http, urls.into_iter().map(|u| (u, None)).collect(), p.user_agent, cancel, progress).await?;
-    let data = parts.iter().flat_map(|s| past_id3(s)).copied().collect::<Vec<u8>>();
+    let mut data = Vec::new();
+    for s in &parts {
+        // With a picture beside it (a signed-in stream), or the audio alone.
+        if s.first() == Some(&0x47) { data.extend_from_slice(&crate::hls::unpack_audio(s)?) } else { data.extend_from_slice(past_id3(s)) }
+    }
     anyhow::ensure!(data.len() > 2 && data[0] == 0xff && data[1] & 0xf0 == 0xf0, "the song's audio isn't in a form this app knows");
     write(stem, "aac", &data).await
 }

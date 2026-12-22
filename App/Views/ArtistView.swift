@@ -24,6 +24,7 @@ struct ArtistView: View {
                         }
                     }
                     .padding(.top, 6)
+                    SubscribeButton(artist: a)
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, 16)
@@ -39,6 +40,22 @@ struct ArtistView: View {
                 if let d = a.description { Text(d).font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 16) }
             }
             .padding(.vertical, 8)
+        }
+    }
+}
+
+private struct SubscribeButton: View {
+    var artist: ArtistPage
+    @State private var on: Bool?
+
+    var body: some View {
+        if Account.shared.signedIn, let channel = artist.channel_id {
+            let subscribed = on ?? artist.subscribed ?? false
+            Button(subscribed ? "Subscribed" : "Subscribe", systemImage: subscribed ? "checkmark" : "plus") {
+                on = !subscribed
+                Account.shared.subscribe(channel, !subscribed)
+            }
+            .font(.subheadline.weight(.semibold)).buttonStyle(.plain).padding(.top, 4)
         }
     }
 }

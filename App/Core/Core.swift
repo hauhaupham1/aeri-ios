@@ -15,7 +15,9 @@ enum Core {
             dir.path(percentEncoded: false),
             TimeZone.current.identifier,
             Locale.current.language.languageCode?.identifier ?? "en",
-            Locale.current.region?.identifier ?? "US"
+            Locale.current.region?.identifier ?? "US",
+            Keychain.session ?? "",
+            { Keychain.session = $0.map { String(cString: $0) } }
         )
     }
 
@@ -106,6 +108,41 @@ enum Core {
         if let f = try await TestAudio.download(to: stem) { return f }
         #endif
         return try await ask("download", ["id": id, "stem": stem.path(percentEncoded: false)], progress: progress)
+    }
+
+    // MARK: The signed-in account
+
+    static func account() async throws -> AccountInfo { try await ask("account") }
+    static func signIn(_ cookie: String) async throws -> AccountInfo { try await ask("sign_in", ["cookie": cookie]) }
+    static func switchChannel(_ id: String?) async throws -> AccountInfo { try await ask("switch_channel", ["page_id": id]) }
+    static func signOut() async { let _: Nothing? = try? await ask("sign_out") }
+    static func refresh() async throws -> SessionState { try await ask("refresh") }
+    static func library() async throws -> AccountLibrary { try await ask("library") }
+    static func history() async throws -> [Track] {
+        let p: TrackPage = try await ask("history")
+        return p.tracks
+    }
+    static func rating(_ id: String) async throws -> Bool? {
+        let r: Rating = try await ask("rating", ["id": id])
+        return r.liked
+    }
+    static func like(_ id: String, _ on: Bool) async throws { let _: Nothing = try await ask("like", ["id": id, "on": on]) }
+    static func save(list id: String, _ on: Bool) async throws { let _: Nothing = try await ask("save_list", ["id": id, "on": on]) }
+    static func subscribe(_ channel: String, _ on: Bool) async throws { let _: Nothing = try await ask("subscribe", ["channel": channel, "on": on]) }
+    static func add(_ ids: [String], to playlist: String) async throws { let _: Nothing = try await ask("add_to_playlist", ["playlist": playlist, "ids": ids]) }
+    static func createPlaylist(_ title: String, _ ids: [String]) async throws -> String {
+        let c: Created = try await ask("create_playlist", ["title": title, "ids": ids])
+        return c.id
+    }
+    static func remove(_ items: [(String, String)], from playlist: String) async throws {
+        let _: Nothing = try await ask("remove_from_playlist", ["playlist": playlist, "items": items.map { [$0.0, $0.1] }])
+    }
+    static func deletePlaylist(_ id: String) async throws { let _: Nothing = try await ask("delete_playlist", ["playlist": id]) }
+    static func played(_ id: String) { Task { let _: Nothing? = try? await ask("played", ["id": id]) } }
+
+    static func lyrics(_ t: Track) async throws -> [Lyrics] {
+        let s: LyricsSet = try await ask("lyrics", ["id": t.id, "title": t.title, "artist": t.artistLine, "album": t.album?.name, "duration": t.duration])
+        return s.sources
     }
 
     static func cancelDownload(_ id: String) {

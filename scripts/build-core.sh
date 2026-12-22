@@ -13,6 +13,7 @@ command -v cargo >/dev/null || { echo "error: install Rust from https://rustup.r
 if command -v rustup >/dev/null; then rustup target add "$target"; fi
 cd "$root/core"
 # Xcode's own SDKROOT would be used for build scripts, which run on the Mac.
-env -u SDKROOT IPHONEOS_DEPLOYMENT_TARGET=17.0 cargo build --release --locked --target "$target"
+sdk="$(xcrun --sdk "$platform" --show-sdk-path)"
+env -u SDKROOT BINDGEN_EXTRA_CLANG_ARGS="-isysroot $sdk" IPHONEOS_DEPLOYMENT_TARGET=17.0 cargo build --release --locked --target "$target"
 mkdir -p "$root/build/core/$platform"
 cp "target/$target/release/libaeri_core.a" "$root/build/core/$platform/"

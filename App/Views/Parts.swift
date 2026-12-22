@@ -147,6 +147,7 @@ struct TrackMenu: View {
         case .waiting, .downloading: Button("Cancel download", systemImage: "xmark.circle") { library.remove(track.id) }
         case .done: Button("Remove download", systemImage: "trash", role: .destructive) { library.remove(track.id) }
         }
+        if Account.shared.signedIn { Button("Add to playlist", systemImage: "plus.rectangle.on.folder") { Account.shared.adding = track } }
         Divider()
         if let album = track.album, let id = album.id {
             Button("Go to album", systemImage: "square.stack") { Navigator.shared.open(.collection(id: id, album: true)) }
@@ -207,7 +208,7 @@ struct Pill: ButtonStyle {
         configuration.label
             .labelStyle(PillLabel())
             .font(.headline)
-            .foregroundStyle(Color.white)
+            .foregroundStyle(filled ? Color.onAccent : .white)
             .frame(maxWidth: .infinity).frame(height: 46)
             .background(filled ? Color.accent : .white.opacity(0.13), in: .capsule)
             .opacity(configuration.isPressed ? 0.7 : enabled ? 1 : 0.4)

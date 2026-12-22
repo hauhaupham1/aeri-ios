@@ -86,6 +86,57 @@ final class AeriUITests: XCTestCase {
         picture("p4-offline")
     }
 
+    /// Lyrics, themes, Google's sign-in page, and the library with a made-up account.
+    func testAccountAndLook() throws {
+        app.launchEnvironment["AERI_TEST_AUDIO"] = "http://127.0.0.1:8765"
+        app.launch()
+        app.tabBars.buttons["Search"].tap()
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 20))
+        field.tap()
+        field.typeText("hozier take me to church\n")
+        let track = app.buttons["track"].firstMatch
+        XCTAssertTrue(track.waitForExistence(timeout: 40))
+        track.tap()
+        app.buttons["mini-player"].tap()
+        app.buttons["lyrics"].firstMatch.tap()
+        sleep(9)
+        picture("l1-lyrics")
+        app.swipeDown(velocity: .fast)
+        sleep(1)
+
+        app.tabBars.buttons["Library"].tap()
+        XCTAssertTrue(app.buttons["Sign in with Google"].waitForExistence(timeout: 10), "Signed out, it offers to sign in")
+        picture("a1-library-signed-out")
+        app.buttons["Sign in with Google"].tap()
+        XCTAssertTrue(app.webViews.textFields.firstMatch.waitForExistence(timeout: 40), "Google's page asks for the address")
+        sleep(2)
+        picture("a2-google")
+        app.buttons["Cancel"].tap()
+        app.buttons["Settings"].tap()
+        sleep(1)
+        picture("a3-settings")
+        app.buttons.containing(NSPredicate(format: "label CONTAINS 'Theme'")).firstMatch.tap()
+        XCTAssertTrue(app.buttons["Apple Music"].waitForExistence(timeout: 10), "The themes are there")
+        sleep(2)
+        picture("t1-themes")
+        app.buttons["Apple Music"].tap()
+        app.buttons["mini-player"].tap()
+        sleep(3)
+        picture("t2-apple-music")
+        app.terminate()
+
+        app.launchEnvironment["AERI_TEST_ACCOUNT"] = "1"
+        app.launch()
+        app.tabBars.buttons["Library"].tap()
+        XCTAssertTrue(app.staticTexts["Liked Music"].waitForExistence(timeout: 10))
+        sleep(8)
+        picture("a4-library")
+        app.buttons["Artists"].tap()
+        sleep(3)
+        picture("a5-artists")
+    }
+
     func testListening() throws {
         app.launch()
         XCTAssertTrue(app.descendants(matching: .any)["card"].firstMatch.waitForExistence(timeout: 40), "Home shows its shelves")

@@ -77,10 +77,14 @@ final class Library {
 
     // MARK: Liked songs
 
-    func isLiked(_ id: String) -> Bool { liked.contains { $0.id == id } }
+    /// On YouTube when signed in, as far as it's known, and on this phone.
+    func isLiked(_ id: String) -> Bool { Account.shared.likes[id] ?? liked.contains { $0.id == id } }
 
     func toggleLike(_ t: Track) {
-        if let i = liked.firstIndex(where: { $0.id == t.id }) { liked.remove(at: i) } else { liked.insert(t, at: 0) }
+        let on = !isLiked(t.id)
+        liked.removeAll { $0.id == t.id }
+        if on { liked.insert(t, at: 0) }
+        if Account.shared.signedIn { Account.shared.like(t.id, on) }
         save()
     }
 
@@ -222,6 +226,8 @@ final class Library {
             if let art = t.art, let image = await Images.shared.load(art, px: 720), let jpeg = image.jpegData(compressionQuality: 0.88) {
                 try? jpeg.write(to: Self.folder.appending(path: "\(t.id).jpg"), options: .atomic)
             }
+            // Kept by the core, so they show offline too.
+            _ = try? await Core.lyrics(t)
             if pending.contains(where: { $0.id == t.id }) {
                 var track = t
                 if track.duration == nil, f.duration_ms > 0 { track.duration = f.duration_ms / 1000 }

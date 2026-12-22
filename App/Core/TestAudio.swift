@@ -5,6 +5,8 @@ import Foundation
 /// servers away. Not in the app that's released.
 enum TestAudio {
     private static let server = ProcessInfo.processInfo.environment["AERI_TEST_AUDIO"]
+    /// Shows the signed-in screens with made-up contents, as no test can sign in.
+    static let account = ProcessInfo.processInfo.environment["AERI_TEST_ACCOUNT"] != nil
     private static let lock = NSLock()
     private nonisolated(unsafe) static var first: String?
 

@@ -26,6 +26,8 @@ final class Player {
     private(set) var shuffled = false
     private(set) var repeats = Repeat.off
     private(set) var tint: Color?
+    /// The cover's liveliest color, which themes can highlight in.
+    private(set) var vivid: Color?
     var problem: String?
     /// When the sleep timer stops the music; `sleepAtEnd` instead waits for the song's end.
     private(set) var sleepAt: Date?
@@ -35,12 +37,19 @@ final class Player {
     var evenVolume: Bool { didSet { UserDefaults.standard.set(evenVolume, forKey: "evenVolume"); applyVolume() } }
 
     var current: Track? { queue.indices.contains(index) ? queue[index].track : nil }
+    /// Where it is this instant, for lyrics; `position` moves in steps.
+    var now: Double {
+        let t = av.currentTime().seconds
+        return av.currentItem != nil && !seeking && t.isFinite ? t : position
+    }
     var upNext: ArraySlice<Entry> { queue.dropFirst(index + 1) }
 
     @ObservationIgnored private let av = AVQueuePlayer()
     /// The queue as it was before it was shuffled.
     @ObservationIgnored private var unshuffled: [Entry] = []
-    @ObservationIgnored private var items: [ObjectIdentifier: (entry: UUID, loudness: Double?)] = [:]
+    @ObservationIgnored private var items: [ObjectIdentifier: (entry: UUID, loudness: Double?, length: Double?)] = [:]
+    /// The entry YouTube's history was told of.
+    @ObservationIgnored private var reported: UUID?
     @ObservationIgnored private var streams: [String: (info: StreamInfo, at: Date)] = [:]
     @ObservationIgnored private var loadTask: Task<Void, Never>?
     @ObservationIgnored private var nextTask: Task<Void, Never>?
@@ -318,6 +327,7 @@ final class Player {
         applyVolume()
         updateNowPlaying()
         loadArtwork()
+        if let id = current?.id { Account.shared.learnLike(id) }
         prepareNext()
         if autoplay, repeats == .off, index >= queue.count - 2 { extendWithRadio() }
     }
@@ -326,6 +336,7 @@ final class Player {
         let id = entry.track.id
         let asset: AVURLAsset
         var loudness: Double?
+        var length: Double?
         if let file = Library.shared.file(id) {
             asset = AVURLAsset(url: file, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
             loudness = Library.shared.loudness(id)
@@ -334,10 +345,13 @@ final class Player {
             guard let url = (info.hls ?? info.file).flatMap(URL.init(string:)) else { throw CoreError(message: "YouTube gave no audio for this song") }
             asset = AVURLAsset(url: url, options: [AVURLAssetHTTPUserAgentKey: info.user_agent])
             loudness = info.loudness_db
+            // YouTube's plain files show twice their length: go by what it says.
+            if info.hls == nil, info.duration_ms > 0 { length = Double(info.duration_ms) / 1000 }
         }
         let item = AVPlayerItem(asset: asset)
         item.audioTimePitchAlgorithm = .timeDomain
-        items[ObjectIdentifier(item)] = (entry.id, loudness)
+        if let length { item.forwardPlaybackEndTime = CMTime(seconds: length, preferredTimescale: 600) }
+        items[ObjectIdentifier(item)] = (entry.id, loudness, length)
         return item
     }
 
@@ -477,7 +491,12 @@ final class Player {
             if nextFor == nil { prepareNext() }
         }
         if seconds > 15 { retries.count = 0 }
-        let d = item.duration.seconds
+        if seconds > 30, reported != queue[index].id {
+            reported = queue[index].id
+            if Account.shared.signedIn { Core.played(queue[index].track.id) }
+            Task { await Account.shared.keepAlive() }
+        }
+        let d = items[ObjectIdentifier(item)]?.length ?? item.duration.seconds
         if d.isFinite, d > 0, abs(d - duration) > 0.5 {
             duration = d
             updateNowPlaying()
@@ -617,7 +636,10 @@ final class Player {
             guard let image, current?.id == t.id else { return }
             let square = image.squared()
             artwork = (t.id, Self.artwork(square))
-            withAnimation(.easeInOut(duration: 0.8)) { tint = square.tint }
+            withAnimation(.easeInOut(duration: 0.8)) {
+                tint = square.tint
+                vivid = square.vivid
+            }
             updateNowPlaying()
         }
     }

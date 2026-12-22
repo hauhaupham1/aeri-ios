@@ -2,9 +2,13 @@
 
 An unofficial iPhone version of [Aeri](https://github.com/grapedjuice/ytm-rs) (ytm-rs), the native YouTube Music client. It uses Aeri's own Rust code to talk to YouTube Music, under a SwiftUI interface made for the phone.
 
-**It has:** Home with mood filters, search, albums, playlists, artists, moods and genres, queue, shuffle, repeat, song and artist radio, autoplay, background and lock-screen playback, AirPlay, a sleep timer, loudness evening, liked songs kept on the phone, and offline downloads of songs, albums and playlists.
+**It has:** Google sign-in with your playlists, likes, albums, artists, history and home feed; search, moods and genres; queue, shuffle, repeat, radio and autoplay; karaoke lyrics from every Better Lyrics source; Aeri's 30 themes, fitted to the phone; background and lock-screen playback, AirPlay, a sleep timer and loudness evening; and offline downloads with their lyrics.
 
-**It doesn't have yet:** Google sign-in (so no YouTube library, and no Premium-only or age-restricted songs), lyrics, themes, the equalizer, Listen together, or Spotify transfer.
+**It doesn't have yet:** the equalizer, crossfade and speed; comments; Listen together; Spotify transfer; Last.fm, ListenBrainz and SponsorBlock; your own sources; Sing; uploads and podcasts.
+
+Age-restricted and Premium-only songs play through your own signed-in account. Without Premium, YouTube may still refuse some of them.
+
+Your sign-in happens on Google's own page. The app never sees your password; the session it leaves is kept in this iPhone's Keychain and sent only to Google and YouTube. Lyrics are asked for by song title from the same services Aeri uses.
 
 ## Install
 

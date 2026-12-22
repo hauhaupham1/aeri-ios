@@ -17,7 +17,9 @@ struct AeriApp: App {
         }
         .onChange(of: phase) { _, now in
             switch now {
-            case .active: Library.shared.work()
+            case .active:
+                Library.shared.work()
+                Task { await Account.shared.wake() }
             case .background: Player.shared.store()
             default: break
             }
@@ -25,7 +27,3 @@ struct AeriApp: App {
     }
 }
 
-extension Color {
-    static let accent = Color(red: 1, green: 0.38, blue: 0.34)
-    static let ground = Color(red: 0.047, green: 0.039, blue: 0.055)
-}

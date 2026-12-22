@@ -26,11 +26,24 @@ mod ytm;
 #[allow(dead_code)]
 mod ytmapi;
 
+#[path = "upstream/jsc.rs"]
+#[allow(dead_code)]
+mod jsc;
+#[path = "upstream/lyrics.rs"]
+#[allow(dead_code)]
+mod lyrics;
+#[path = "upstream/lyrics_cache.rs"]
+#[allow(dead_code)]
+mod lyrics_cache;
+
 mod download;
 mod dto;
 #[allow(dead_code)]
+mod hls;
+#[allow(dead_code)]
 mod shims;
-use shims::{backend, egui, hls, i18n, jsc, link, localzone, proxy, vault, video};
+mod signed;
+use shims::{backend, cache, egui, i18n, link, localzone, proxy, turnstile, vault, video};
 
 use std::collections::HashMap;
 use std::ffi::{CStr, CString, c_char, c_void};
@@ -43,6 +56,7 @@ use serde_json::{Value, json};
 
 static TIME_ZONE: OnceLock<String> = OnceLock::new();
 static API: OnceLock<ytmapi::Api> = OnceLock::new();
+static LYRICS: OnceLock<lyrics::Client> = OnceLock::new();
 static RUNTIME: LazyLock<tokio::runtime::Runtime> = LazyLock::new(|| tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().expect("tokio runtime"));
 /// The downloads going on, by the song's id: what stops each.
 static DOWNLOADS: LazyLock<Mutex<HashMap<String, Arc<AtomicBool>>>> = LazyLock::new(Default::default);
@@ -79,6 +93,30 @@ enum Request {
     /// Save a song as `<stem>.<ext>`.
     Download { id: String, stem: String },
     CancelDownload { id: String },
+    /// Every source's lyrics for a song.
+    Lyrics { id: String, title: String, artist: String, album: Option<String>, duration: Option<u32> },
+    /// Sign in with the cookies Google's own sign-in page left for youtube.com.
+    SignIn { cookie: String },
+    SignOut,
+    /// Who's signed in; null when no one is.
+    Account,
+    SwitchChannel { page_id: Option<String> },
+    /// Keep the session alive, as an open YouTube tab does; says if Google ended it.
+    Refresh,
+    Library,
+    History,
+    Rating { id: String },
+    Like { id: String, on: bool },
+    /// Save an album or playlist to the library, by its playlist's id.
+    SaveList { id: String, on: bool },
+    Subscribe { channel: String, on: bool },
+    AddToPlaylist { playlist: String, ids: Vec<String> },
+    CreatePlaylist { title: String, ids: Vec<String> },
+    /// `items`: each song's id, and its place's own (`set_ids`).
+    RemoveFromPlaylist { playlist: String, items: Vec<(String, String)> },
+    DeletePlaylist { playlist: String },
+    /// A song was listened to: into YouTube's history.
+    Played { id: String },
 }
 
 pub type Progress = Arc<dyn Fn(f64) + Send + Sync>;
@@ -87,6 +125,8 @@ pub type Progress = Arc<dyn Fn(f64) + Send + Sync>;
 /// time zone, language and country.
 pub fn init(data_dir: &Path, time_zone: &str, language: &str, country: &str) {
     let _ = TIME_ZONE.set(time_zone.to_owned());
+    let _ = signed::SOLVER.set(jsc::Solver::new(&data_dir.join("solver")));
+    let _ = LYRICS.set(lyrics::Client::new(proxy::http(), data_dir));
     let api = API.get_or_init(|| ytmapi::Api::new(data_dir));
     api.set_locale(locale::Locale::from_codes(Some(language), Some(country)));
 }
@@ -95,7 +135,24 @@ async fn playback(api: &ytmapi::Api, id: &str) -> anyhow::Result<innertube::Play
     let http = proxy::http();
     match innertube::playback(&http, id, &api.visitor_data(false).await?).await {
         // YouTube can turn against a visitor ID: once more with a new one.
-        Err(_) => innertube::playback(&http, id, &api.visitor_data(true).await?).await,
+        Err(first) => {
+            // Restricted to signed-in listeners, or this network is: as the account.
+            if let Some(session) = api.account() {
+                match signed::playback(&session, id).await {
+                    Ok(p) => return Ok(p),
+                    Err(e) => log::warn!("{id} signed in: {e:#}"),
+                }
+                let again = signed::playback(&session, id).await;
+                if first.is::<innertube::Refused>() {
+                    return again;
+                }
+            } else if let Some(r) = first.downcast_ref::<innertube::Refused>()
+                && r.reason.to_lowercase().contains("age")
+            {
+                anyhow::bail!("This song is age-restricted. Sign in with Google in Settings to play it");
+            }
+            innertube::playback(&http, id, &api.visitor_data(true).await?).await
+        }
         ok => ok,
     }
 }
@@ -104,16 +161,16 @@ async fn answer(req: Request, progress: Progress) -> anyhow::Result<Value> {
     let api = API.get().ok_or_else(|| anyhow::anyhow!("not set up"))?;
     let home = |h: ytm::HomePage| json!({ "chips": h.chips, "shelves": h.shelves.iter().map(dto::shelf).collect::<Vec<_>>(), "next": h.continuation });
     Ok(match req {
-        Request::Home { params } => home(ytm::home(api, params.as_deref(), false, false).await?),
-        Request::HomeMore { token } => home(ytm::home_more(api, &token, false, false).await?),
+        Request::Home { params } => home(ytm::home(api, params.as_deref(), true, false).await?),
+        Request::HomeMore { token } => home(ytm::home_more(api, &token, true, false).await?),
         Request::Search { query } => {
             use ytm::Filter;
             let (lead, songs, albums, artists, playlists) = tokio::join!(
-                ytm::search_lead(api, &query, false),
-                ytm::search_songs_page(api, &query, false),
-                ytm::search_cards(api, &query, Filter::Albums, false),
-                ytm::search_cards(api, &query, Filter::Artists, false),
-                ytm::search_cards(api, &query, Filter::Community, false),
+                ytm::search_lead(api, &query, true),
+                ytm::search_songs_page(api, &query, true),
+                ytm::search_cards(api, &query, Filter::Albums, true),
+                ytm::search_cards(api, &query, Filter::Artists, true),
+                ytm::search_cards(api, &query, Filter::Community, true),
             );
             // The songs are what most searches are for; the rest may be missing.
             let songs = songs?;
@@ -129,48 +186,48 @@ async fn answer(req: Request, progress: Progress) -> anyhow::Result<Value> {
             })
         }
         Request::SearchMore { token } => {
-            let p = ytm::search_more(api, &token, false).await?;
+            let p = ytm::search_more(api, &token, true).await?;
             json!({ "tracks": dto::tracks(&p.tracks), "next": p.continuation })
         }
         Request::Suggestions { input } => {
-            let (words, hits) = ytm::suggestions(api, &input, false).await?;
+            let (words, hits) = ytm::suggestions(api, &input, true).await?;
             json!({ "words": words.into_iter().map(|s| s.text).collect::<Vec<_>>(), "hits": dto::cards(&hits) })
         }
         Request::Album { id } => dto::collection(&ytm::album(api, &id).await?, None),
         Request::Playlist { id } => {
-            let (c, next, _) = ytm::playlist_start(api, &id, false, None).await?;
+            let (c, next, _) = ytm::playlist_start(api, &id, true, None).await?;
             dto::collection(&c, next)
         }
         Request::PlaylistMore { token } => {
-            let (t, _, next) = ytm::playlist_more(api, &token, false).await?;
-            json!({ "tracks": dto::tracks(&t), "next": next })
+            let (t, ids, next) = ytm::playlist_more(api, &token, true).await?;
+            json!({ "tracks": dto::tracks(&t), "next": next, "set_ids": ids })
         }
         Request::Artist { id } => {
-            let mut page = ytm::artist(api, &id, false).await?;
+            let mut page = ytm::artist(api, &id, true).await?;
             // Now and then YouTube answers with a cut-down page: ask once more.
-            if page.top.is_empty() && page.releases.len() < 2 && let Ok(again) = ytm::artist(api, &id, false).await {
+            if page.top.is_empty() && page.releases.len() < 2 && let Ok(again) = ytm::artist(api, &id, true).await {
                 page = again;
             }
             dto::artist(&page)
         }
         Request::Releases { source } => {
-            let (cards, next) = ytm::artist_releases(api, &source, false).await?;
+            let (cards, next) = ytm::artist_releases(api, &source, true).await?;
             json!({ "cards": dto::cards(&cards), "more": next.map(|t| backend::ArtistReleaseSource { continuation: Some(t), ..source }) })
         }
         Request::Charts => {
             let c = ytm::charts(api).await?;
             json!({ "tracks": dto::tracks(&c.top), "playlists": dto::cards(&c.playlists) })
         }
-        Request::NewAlbums => json!({ "cards": dto::cards(&ytm::new_albums(api, false).await?) }),
+        Request::NewAlbums => json!({ "cards": dto::cards(&ytm::new_albums(api, true).await?) }),
         Request::Moods => {
-            let groups = ytm::moods(api, false).await?;
+            let groups = ytm::moods(api, true).await?;
             json!(groups.iter().map(|g| json!({ "title": g.title, "moods": g.moods.iter().map(|m| json!({ "title": m.title, "params": m.params, "color": m.color })).collect::<Vec<_>>() })).collect::<Vec<_>>())
         }
         Request::Mood { params } => {
-            let m = ytm::mood(api, &params, false).await?;
+            let m = ytm::mood(api, &params, true).await?;
             json!({ "title": m.title, "shelves": m.shelves.iter().map(dto::shelf).collect::<Vec<_>>() })
         }
-        Request::Radio { id, mix } => json!({ "tracks": dto::tracks(&ytm::radio(api, &id, mix.as_deref(), false, 50).await?) }),
+        Request::Radio { id, mix } => json!({ "tracks": dto::tracks(&ytm::radio(api, &id, mix.as_deref(), true, 50).await?) }),
         Request::Stream { id } => {
             let p = playback(api, &id).await?;
             json!({ "hls": p.hls, "file": p.file.map(|f| f.0), "duration_ms": p.duration_ms, "loudness_db": p.loudness_db, "user_agent": p.user_agent })
@@ -194,7 +251,73 @@ async fn answer(req: Request, progress: Progress) -> anyhow::Result<Value> {
             }
             Value::Null
         }
+        Request::Lyrics { id, title, artist, album, duration } => {
+            let client = LYRICS.get().ok_or_else(|| anyhow::anyhow!("not set up"))?;
+            let t = model::Track { id: id.clone(), title: title.clone(), artists: artist.split(", ").map(|a| model::Link { name: a.to_owned(), id: None }).collect(), ..Default::default() };
+            let (bare_song, main_artist) = ytm::lyrics_names(&t);
+            let q = lyrics::Query { video_id: &id, song: &title, artist: &artist, album: album.as_deref(), duration, bare_song: &bare_song, main_artist: &main_artist };
+            dto::lyrics(&client.fetch(&q, ytm::lyrics(api, &id)).await?)
+        }
+        Request::SignIn { cookie } => {
+            let session = api.session_from_cookie(&cookie).await?;
+            api.sign_in(session);
+            who(api).await?
+        }
+        Request::SignOut => {
+            api.sign_out();
+            Value::Null
+        }
+        Request::Account => who(api).await?,
+        Request::SwitchChannel { page_id } => {
+            api.switch_channel(page_id, api.epoch())?;
+            who(api).await?
+        }
+        Request::Refresh => {
+            let ended = match api.rotate().await {
+                Err(e) if e.is::<webmusic::Revoked>() => true,
+                // An answer came back signed out: is it so, or was it a passing refusal?
+                _ if api.take_signed_out() => match api.account() {
+                    Some(a) => api.session_from_cookie(&a.cookie).await.is_err_and(|e| e.is::<ytmapi::NotSignedIn>()),
+                    None => false,
+                },
+                _ => false,
+            };
+            if ended {
+                api.sign_out();
+            }
+            json!({ "ended": ended })
+        }
+        Request::Library => {
+            let (p, a, s) = tokio::join!(ytm::saved_playlists(api), ytm::saved_albums(api), ytm::subscribed_artists(api));
+            json!({ "playlists": dto::cards(&p?), "albums": dto::cards(&a.unwrap_or_default()), "artists": dto::cards(&s.unwrap_or_default()) })
+        }
+        Request::History => json!({ "tracks": dto::tracks(&ytm::history(api).await?) }),
+        Request::Rating { id } => json!({ "liked": ytm::song_rating(api, &id).await?.map(|r| matches!(r, ytm::SongRating::Like)) }),
+        Request::Like { id, on } => done(ytm::set_like(api, &id, on).await?),
+        Request::SaveList { id, on } => done(ytm::save_collection(api, &id, on).await?),
+        Request::Subscribe { channel, on } => done(ytm::set_subscribed(api, &channel, on).await?),
+        Request::AddToPlaylist { playlist, ids } => json!({ "added": ytm::add_videos(api, &playlist, &ids, ytm::Duplicates::Skip).await? }),
+        Request::CreatePlaylist { title, ids } => json!({ "id": ytm::create_playlist_with(api, &title, &ids).await? }),
+        Request::RemoveFromPlaylist { playlist, items } => done(ytm::remove_videos(api, &playlist, &items).await?),
+        Request::DeletePlaylist { playlist } => done(ytm::delete_playlist(api, &playlist).await?),
+        Request::Played { id } => {
+            ytm::report_play(api, &id, None).await?;
+            Value::Null
+        }
     })
+}
+
+fn done(_: ()) -> Value {
+    json!({})
+}
+
+/// The signed-in account, and the channels it can act as.
+async fn who(api: &ytmapi::Api) -> anyhow::Result<Value> {
+    let Some(session) = api.account() else { return Ok(json!({ "signed_in": false })) };
+    let (account, channels, premium) = tokio::join!(ytm::account(api), ytm::channels(api), signed::premium(&session));
+    let (name, photo) = account.unwrap_or_default();
+    let channels: Vec<Value> = channels.unwrap_or_default().into_iter().map(|c| json!({ "name": c.name, "handle": c.handle, "page_id": c.page_id })).collect();
+    Ok(json!({ "signed_in": true, "name": name, "photo": photo, "premium": premium, "channels": channels, "channel": session.channel() }))
 }
 
 /// Answer a request (JSON) as `{"ok":…}` or `{"error":"…"}`.
@@ -250,9 +373,16 @@ unsafe fn text<'a>(p: *const c_char) -> &'a str {
 }
 
 /// # Safety
-/// Each argument is a NUL-terminated string.
+/// Each string is NUL-terminated. `session` is what `save_session` was last given, or empty;
+/// `save_session` is given each new one, or null at signing out, on any thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn aeri_init(data_dir: *const c_char, time_zone: *const c_char, language: *const c_char, country: *const c_char) {
+pub unsafe extern "C" fn aeri_init(data_dir: *const c_char, time_zone: *const c_char, language: *const c_char, country: *const c_char, session: *const c_char, save_session: extern "C" fn(*const c_char)) {
+    let kept = unsafe { text(session) };
+    vault::start((!kept.is_empty()).then(|| kept.as_bytes().to_vec()));
+    let _ = vault::SAVE.set(Box::new(move |s| match s.and_then(|s| CString::new(s).ok()) {
+        Some(s) => save_session(s.as_ptr()),
+        None => save_session(std::ptr::null()),
+    }));
     unsafe { init(Path::new(text(data_dir)), text(time_zone), text(language), text(country)) }
 }
 

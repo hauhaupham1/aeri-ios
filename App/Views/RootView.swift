@@ -7,7 +7,7 @@ enum Route: Hashable {
     case artist(String)
     case mood(Mood)
     case releases(title: String, ReleaseSource)
-    case liked, downloads, settings
+    case liked, downloads, settings, themes, history
 }
 
 enum Tab: Hashable { case home, search, library }
@@ -61,6 +61,7 @@ struct RootView: View {
         }
         .sheet(isPresented: $nav.nowPlaying) { NowPlayingView() }
         .overlay(alignment: .top) { ProblemBanner() }
+        .modifier(AddsToPlaylists(over: false))
     }
 
     private func page(_ tab: Tab, @ViewBuilder root: () -> some View) -> some View {
@@ -77,6 +78,8 @@ struct RootView: View {
                         case .liked: LikedView()
                         case .downloads: DownloadsView()
                         case .settings: SettingsView()
+                        case .themes: ThemesView()
+                        case .history: HistoryView()
                         }
                     }
                     .modifier(PageStyle())

@@ -55,7 +55,9 @@ struct PlayButton: View {
 struct NowPlayingView: View {
     @State private var player = Player.shared
     @State private var library = Library.shared
-    @State private var showQueue = false
+    @State private var showing = Showing.cover
+    @State private var themes = Themes.shared
+    enum Showing { case cover, lyrics, queue }
 
     var body: some View {
         GeometryReader { g in
@@ -63,12 +65,19 @@ struct NowPlayingView: View {
                 let side = min(g.size.width - 56, g.size.height * 0.46)
                 VStack(spacing: 0) {
                     Capsule().fill(.white.opacity(0.35)).frame(width: 38, height: 5).padding(.top, 10)
-                    if showQueue {
+                    if showing == .queue {
                         queue(t)
+                    } else if showing == .lyrics {
+                        HStack(spacing: 12) {
+                            Cover(url: t.art, track: t.id, side: 52)
+                            names(t)
+                        }
+                        .padding(.top, 18)
+                        LyricsView(track: t)
                     } else {
                         Spacer(minLength: 12)
-                        Cover(url: t.art, track: t.id, side: side, radius: 14)
-                            .shadow(color: .black.opacity(0.45), radius: 30, y: 16)
+                        Cover(url: t.art, track: t.id, side: side, radius: themes.current.coverRadius)
+                            .shadow(color: .black.opacity(themes.current.coverShadow), radius: 30, y: 16)
                             .scaleEffect(player.playing ? 1 : 0.86)
                             .animation(.spring(duration: 0.45, bounce: 0.25), value: player.playing)
                         Spacer(minLength: 12)
@@ -82,9 +91,10 @@ struct NowPlayingView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .presentationBackground { Backdrop(track: player.current) }
+        .presentationBackground { Backdrop(track: player.current, theme: themes.current) }
         .presentationDragIndicator(.hidden)
         .preferredColorScheme(.dark)
+        .modifier(AddsToPlaylists(over: true))
         .onChange(of: player.current == nil) { _, gone in if gone { Navigator.shared.nowPlaying = false } }
     }
 
@@ -163,6 +173,14 @@ struct NowPlayingView: View {
         .buttonStyle(.plain)
     }
 
+    private func toggle(_ icon: String, _ what: Showing, _ name: String) -> some View {
+        let on = showing == what
+        return Button { withAnimation(.snappy) { showing = on ? .cover : what } } label: {
+            Image(systemName: icon).foregroundStyle(on ? .black : .white.opacity(0.8)).frame(width: 44, height: 36).background(on ? .white : .clear, in: .rect(cornerRadius: 9))
+        }
+        .accessibilityLabel(name).accessibilityIdentifier(name.lowercased())
+    }
+
     private var footer: some View {
         HStack {
             Menu {
@@ -176,10 +194,9 @@ struct NowPlayingView: View {
             Spacer()
             RoutePicker().frame(width: 44, height: 44)
             Spacer()
-            Button { withAnimation(.snappy) { showQueue.toggle() } } label: {
-                Image(systemName: "list.bullet").foregroundStyle(showQueue ? .black : .white.opacity(0.8)).frame(width: 44, height: 36).background(showQueue ? .white : .clear, in: .rect(cornerRadius: 9))
-            }
-            .accessibilityLabel("Queue").accessibilityIdentifier("queue")
+            toggle("quote.bubble", .lyrics, "Lyrics")
+            Spacer()
+            toggle("list.bullet", .queue, "Queue")
             Spacer()
             if let t = player.current {
                 Menu { TrackMenu(track: t) } label: { Image(systemName: "ellipsis").foregroundStyle(.white.opacity(0.8)).frame(width: 44, height: 44) }.accessibilityLabel("More")
@@ -190,27 +207,63 @@ struct NowPlayingView: View {
     }
 }
 
-/// The cover, blurred and slowly turning, as Aeri has behind its Now playing.
-private struct Backdrop: View {
+/// What's behind the player, as the theme has it: Aeri's drifting, blurred cover, the
+/// cover itself, or a plain color.
+struct Backdrop: View {
     var track: Track?
+    var theme: Theme
+    /// In a preview, nothing moves.
+    var still = false
     @State private var image: UIImage?
+    @State private var turned = false
+    @Environment(\.accessibilityReduceMotion) private var calm
 
     var body: some View {
         ZStack {
-            Color.ground
-            if let image {
-                Image(uiImage: image).resizable().scaledToFill().scaleEffect(1.5).blur(radius: 70, opaque: true).saturation(1.35).opacity(0.75).transition(.opacity).id(track?.id)
+            Color(rgb: theme.ground)
+            switch theme.backdrop {
+            case .solid: EmptyView()
+            case .accent_gradient:
+                LinearGradient(colors: [(Player.shared.tint ?? .gray).opacity(0.8), .clear], startPoint: .top, endPoint: .bottom)
+            case .cover_fullbleed:
+                if let image { fill(image, blur: still ? 3 : 12).opacity(0.75) }
+                Color.black.opacity(0.35)
+            case .cover_static:
+                if let image { fill(image, blur: still ? 14 : 60).saturation(theme.saturation).opacity(theme.brightness) }
+            case .kawarp:
+                if let image { drifting(image).saturation(theme.saturation).opacity(theme.brightness) }
             }
-            LinearGradient(colors: [.black.opacity(0.1), .black.opacity(0.5)], startPoint: .top, endPoint: .bottom)
+            LinearGradient(colors: [.black.opacity(0.08), .black.opacity(0.42)], startPoint: .top, endPoint: .bottom)
         }
         .clipped()
         .ignoresSafeArea()
         .task(id: track?.id) {
             guard let track else { return }
+            let px = theme.backdrop == .cover_fullbleed ? 720 : 180
             var i: UIImage?
-            if let f = Library.shared.artFile(track.id) { i = await Images.shared.load(file: f, px: 180) }
-            if i == nil, let a = track.art { i = await Images.shared.load(a, px: 180) }
+            if let f = Library.shared.artFile(track.id) { i = await Images.shared.load(file: f, px: px) }
+            if i == nil, let a = track.art { i = await Images.shared.load(a, px: px) }
             withAnimation(.easeInOut(duration: 0.8)) { image = i?.squared() }
+        }
+        .onAppear { if !still, !calm { withAnimation(.linear(duration: 70 / theme.speed).repeatForever(autoreverses: false)) { turned = true } } }
+    }
+
+    private func fill(_ i: UIImage, blur: Double) -> some View {
+        Color.clear.overlay { Image(uiImage: i).resizable().scaledToFill().scaleEffect(1.25).blur(radius: blur, opaque: true) }.clipped()
+    }
+
+    /// Copies of the cover turning against each other under one blur.
+    private func drifting(_ i: UIImage) -> some View {
+        GeometryReader { g in
+            let side = max(g.size.width, g.size.height) * 1.5
+            ZStack {
+                Image(uiImage: i).resizable().frame(width: side, height: side).rotationEffect(.degrees(turned ? 360 : 0))
+                Image(uiImage: i).resizable().frame(width: side * 0.7, height: side * 0.7).clipShape(.circle).rotationEffect(.degrees(turned ? -720 : 0)).offset(x: side * 0.2, y: -side * 0.16).opacity(0.8)
+                Image(uiImage: i).resizable().frame(width: side * 0.55, height: side * 0.55).clipShape(.circle).rotationEffect(.degrees(turned ? 720 : 90)).offset(x: -side * 0.2, y: side * 0.2).opacity(0.7)
+            }
+            .frame(width: g.size.width, height: g.size.height)
+            .drawingGroup()
+            .blur(radius: still ? 16 : 60, opaque: true)
         }
     }
 }

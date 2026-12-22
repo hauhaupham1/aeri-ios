@@ -20,6 +20,8 @@ private struct CollectionPage: View {
     @State var list: MusicList
     @State private var busy = false
     @State private var asking = false
+    @State private var deleting = false
+    @Environment(\.dismiss) private var dismiss
     @State private var library = Library.shared
 
     var body: some View {
@@ -27,6 +29,11 @@ private struct CollectionPage: View {
             header.rowStyle()
             ForEach(Array(list.tracks.enumerated()), id: \.offset) { i, t in
                 TrackRow(track: t, number: list.is_album ? i + 1 : nil) { play(at: i) }.rowStyle()
+                    .swipeActions {
+                        if list.owned == true, let place = list.set_ids?[safe: i] ?? nil {
+                            Button("Remove", systemImage: "minus.circle", role: .destructive) { remove(i, place) }
+                        }
+                    }
             }
             if list.next != nil { ProgressView().frame(maxWidth: .infinity).rowStyle().onAppear { Task { await more() } } }
             if let d = list.description, !d.isEmpty { Text(d).font(.footnote).foregroundStyle(.secondary).padding(.top, 12).rowStyle() }
@@ -34,6 +41,20 @@ private struct CollectionPage: View {
         .listStyle(.plain)
         .confirmationDialog("Remove this download?", isPresented: $asking, titleVisibility: .visible) {
             Button("Remove download", role: .destructive) { library.remove(collection: list.id) }
+        }
+        .confirmationDialog("Delete “\(list.title)” from your YouTube account?", isPresented: $deleting, titleVisibility: .visible) {
+            Button("Delete playlist", role: .destructive) {
+                Account.shared.delete(playlist: list.id)
+                dismiss()
+            }
+        } message: { Text("This can't be undone.") }
+    }
+
+    private func remove(_ i: Int, _ place: String) {
+        let t = list.tracks.remove(at: i)
+        list.set_ids?.remove(at: i)
+        Task {
+            do { try await Core.remove([(t.id, place)], from: list.id) } catch { Player.shared.problem = error.localizedDescription }
         }
     }
 
@@ -56,6 +77,15 @@ private struct CollectionPage: View {
                     Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") { Player.shared.playNext(list.tracks) }
                     Button("Add to queue", systemImage: "text.append") { Player.shared.addToQueue(list.tracks) }
                     if let mix = list.mix { Button("Start radio", systemImage: "dot.radiowaves.left.and.right") { Player.shared.playMix(mix) } }
+                    if Account.shared.signedIn, list.id != "LM" {
+                        if list.owned == true {
+                            Button("Delete playlist", systemImage: "trash", role: .destructive) { deleting = true }
+                        } else {
+                            let id = list.save_id ?? list.id
+                            let kept = Account.shared.library.map { ($0.playlists + $0.albums).contains { $0.id == list.id } } ?? false
+                            Button(kept ? "Remove from library" : "Save to library", systemImage: kept ? "minus.circle" : "plus.circle") { Account.shared.save(list: id, !kept) }
+                        }
+                    }
                 } label: { Image(systemName: "ellipsis").foregroundStyle(.white).frame(width: 40, height: 40).background(.white.opacity(0.1), in: .circle) }
                     .accessibilityLabel("More")
             }
@@ -100,6 +130,7 @@ private struct CollectionPage: View {
         guard let p = try? await Core.playlistMore(token) else { return list.next = nil }
         guard list.next == token else { return }
         list.tracks += p.tracks
+        list.set_ids? += p.set_ids ?? []
         list.next = p.tracks.isEmpty ? nil : p.next
     }
 
@@ -115,4 +146,8 @@ private struct CollectionPage: View {
             } catch { Player.shared.problem = error.localizedDescription }
         }
     }
+}
+
+extension Array {
+    subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil }
 }
