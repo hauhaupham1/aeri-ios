@@ -1,3 +1,4 @@
+import CoreImage.CIFilterBuiltins
 import SwiftUI
 import UIKit
 
@@ -51,6 +52,21 @@ final class Images {
 }
 
 extension UIImage {
+    private static let painter = CIContext()
+
+    /// Blurred for good, small: moving or stretching it then costs next to nothing.
+    func blurred(_ radius: Double, side: CGFloat = 160) async -> UIImage? {
+        guard let small = await byPreparingThumbnail(ofSize: CGSize(width: side, height: side)), let cg = small.cgImage else { return nil }
+        return await Task.detached(priority: .userInitiated) {
+            let input = CIImage(cgImage: cg)
+            let f = CIFilter.gaussianBlur()
+            f.inputImage = input.clampedToExtent()
+            f.radius = Float(radius)
+            guard let out = f.outputImage, let done = Self.painter.createCGImage(out, from: input.extent) else { return nil }
+            return UIImage(cgImage: done)
+        }.value
+    }
+
     /// The liveliest color in it, bright enough to stand out on the dark.
     var vivid: Color? {
         let n = 24

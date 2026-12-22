@@ -218,6 +218,14 @@ struct Backdrop: View {
     @State private var turned = false
     @Environment(\.accessibilityReduceMotion) private var calm
 
+    private var moves: Bool {
+        #if DEBUG
+        // A test waits for the screen to come to rest.
+        if ProcessInfo.processInfo.environment["AERI_TEST_AUDIO"] != nil { return false }
+        #endif
+        return !still && !calm
+    }
+
     var body: some View {
         ZStack {
             Color(rgb: theme.ground)
@@ -226,10 +234,10 @@ struct Backdrop: View {
             case .accent_gradient:
                 LinearGradient(colors: [(Player.shared.tint ?? .gray).opacity(0.8), .clear], startPoint: .top, endPoint: .bottom)
             case .cover_fullbleed:
-                if let image { fill(image, blur: still ? 3 : 12).opacity(0.75) }
+                if let image { fill(image).opacity(0.75) }
                 Color.black.opacity(0.35)
             case .cover_static:
-                if let image { fill(image, blur: still ? 14 : 60).saturation(theme.saturation).opacity(theme.brightness) }
+                if let image { fill(image).saturation(theme.saturation).opacity(theme.brightness) }
             case .kawarp:
                 if let image { drifting(image).saturation(theme.saturation).opacity(theme.brightness) }
             }
@@ -237,34 +245,39 @@ struct Backdrop: View {
         }
         .clipped()
         .ignoresSafeArea()
-        .task(id: track?.id) {
+        .task(id: "\(track?.id ?? "")|\(theme.backdrop.rawValue)") {
             guard let track else { return }
-            let px = theme.backdrop == .cover_fullbleed ? 720 : 180
             var i: UIImage?
-            if let f = Library.shared.artFile(track.id) { i = await Images.shared.load(file: f, px: px) }
-            if i == nil, let a = track.art { i = await Images.shared.load(a, px: px) }
-            withAnimation(.easeInOut(duration: 0.8)) { image = i?.squared() }
+            if let f = Library.shared.artFile(track.id) { i = await Images.shared.load(file: f, px: 180) }
+            if i == nil, let a = track.art { i = await Images.shared.load(a, px: 180) }
+            let soft = await i?.squared().blurred(theme.backdrop == .cover_fullbleed ? 5 : theme.backdrop == .cover_static ? 16 : 12)
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeInOut(duration: 0.8)) { image = soft }
         }
-        .onAppear { if !still, !calm { withAnimation(.linear(duration: 70 / theme.speed).repeatForever(autoreverses: false)) { turned = true } } }
+        .onAppear { if moves { withAnimation(.linear(duration: 70 / theme.speed).repeatForever(autoreverses: false)) { turned = true } } }
     }
 
-    private func fill(_ i: UIImage, blur: Double) -> some View {
-        Color.clear.overlay { Image(uiImage: i).resizable().scaledToFill().scaleEffect(1.25).blur(radius: blur, opaque: true) }.clipped()
+    private func fill(_ i: UIImage) -> some View {
+        Color.clear.overlay { Image(uiImage: i).resizable().scaledToFill().scaleEffect(1.1) }.clipped()
     }
 
-    /// Copies of the cover turning against each other under one blur.
+    /// Soft copies of the cover turning against each other.
     private func drifting(_ i: UIImage) -> some View {
         GeometryReader { g in
             let side = max(g.size.width, g.size.height) * 1.5
             ZStack {
                 Image(uiImage: i).resizable().frame(width: side, height: side).rotationEffect(.degrees(turned ? 360 : 0))
-                Image(uiImage: i).resizable().frame(width: side * 0.7, height: side * 0.7).clipShape(.circle).rotationEffect(.degrees(turned ? -720 : 0)).offset(x: side * 0.2, y: -side * 0.16).opacity(0.8)
-                Image(uiImage: i).resizable().frame(width: side * 0.55, height: side * 0.55).clipShape(.circle).rotationEffect(.degrees(turned ? 720 : 90)).offset(x: -side * 0.2, y: side * 0.2).opacity(0.7)
+                soft(i, side * 0.85).rotationEffect(.degrees(turned ? -720 : 0)).offset(x: side * 0.2, y: -side * 0.16)
+                soft(i, side * 0.7).rotationEffect(.degrees(turned ? 810 : 90)).offset(x: -side * 0.2, y: side * 0.2)
             }
             .frame(width: g.size.width, height: g.size.height)
-            .drawingGroup()
-            .blur(radius: still ? 16 : 60, opaque: true)
         }
+    }
+
+    /// Fading out towards its edge, so no outline shows.
+    private func soft(_ i: UIImage, _ side: CGFloat) -> some View {
+        Image(uiImage: i).resizable().frame(width: side, height: side)
+            .mask { RadialGradient(colors: [.black, .black.opacity(0.7), .clear], center: .center, startRadius: side * 0.12, endRadius: side * 0.5) }
     }
 }
 

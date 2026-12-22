@@ -63,7 +63,9 @@ final class AeriUITests: XCTestCase {
 
         app.swipeDown(velocity: .fast)
         sleep(1)
-        track.press(forDuration: 1.2)
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'More for'")).firstMatch.tap()
+        sleep(1)
+        picture("p2b-menu")
         app.buttons["Download"].firstMatch.tap()
         app.tabBars.buttons["Library"].tap()
         app.staticTexts["Downloads"].firstMatch.tap()
