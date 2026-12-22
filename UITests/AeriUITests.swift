@@ -97,6 +97,33 @@ final class AeriUITests: XCTestCase {
         picture("p4-offline")
     }
 
+    /// Tapping Search while on it opens the keyboard: at first, over results, and from a page.
+    func testSearchAgain() throws {
+        app.launchEnvironment["AERI_TEST_AUDIO"] = "http://127.0.0.1:8765"
+        app.launch()
+        let icon = app.tabBars.buttons["Search"]
+        icon.tap()
+        sleep(2)
+        XCTAssertFalse(app.keyboards.firstMatch.exists, "The first tap only shows the page")
+        icon.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 8), "The second opens the keyboard")
+        picture("s1-again")
+        app.typeText("hozier\n")
+        try XCTSkipUnless(app.buttons["track"].firstMatch.waitForExistence(timeout: 40), "YouTube Music didn't answer this machine")
+        sleep(1)
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        icon.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 8), "Over results too")
+        picture("s2-results")
+        app.typeText("daft punk\n")
+        XCTAssertTrue(app.staticTexts["Daft Punk"].firstMatch.waitForExistence(timeout: 40), "Typing replaces the old search")
+        app.staticTexts["Daft Punk"].firstMatch.tap()
+        sleep(4)
+        icon.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 8), "And from a page opened there")
+        picture("s3-page")
+    }
+
     /// Lyrics, themes, Google's sign-in page, and the library with a made-up account.
     func testAccountAndLook() throws {
         app.launchEnvironment["AERI_TEST_AUDIO"] = "http://127.0.0.1:8765"

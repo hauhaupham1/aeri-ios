@@ -30,6 +30,37 @@ final class Navigator {
         monitor.start(queue: .global())
     }
 
+    /// A tap on a tab's icon. On the tab that's open already, it goes back to its first
+    /// page, and on Search it then starts a search.
+    func select(_ t: Tab) {
+        guard t == tab else { return tab = t }
+        let deep = !(paths[t] ?? []).isEmpty
+        paths[t] = []
+        guard t == .search else { return }
+        Task {
+            // The page has to be back before its search bar can take the keyboard.
+            if deep { try? await Task.sleep(for: .milliseconds(550)) }
+            for _ in 0..<5 {
+                if Self.focusSearch() { return }
+                try? await Task.sleep(for: .milliseconds(150))
+            }
+        }
+    }
+
+    /// Puts the cursor in the search bar on screen, with what's in it selected, so typing
+    /// replaces it. (SwiftUI only offers this from iOS 18.)
+    private static func focusSearch() -> Bool {
+        func find(_ v: UIView) -> UISearchTextField? {
+            if v.isHidden || v.alpha < 0.01 { return nil }
+            if let f = v as? UISearchTextField { return f }
+            return v.subviews.lazy.compactMap(find).first
+        }
+        let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+        guard let field = windows.first(where: \.isKeyWindow).flatMap(find), field.becomeFirstResponder() else { return false }
+        field.selectAll(nil)
+        return true
+    }
+
     func open(_ r: Route) {
         nowPlaying = false
         paths[tab, default: []].append(r)
@@ -54,7 +85,7 @@ struct RootView: View {
     @State private var player = Player.shared
 
     var body: some View {
-        TabView(selection: $nav.tab) {
+        TabView(selection: Binding { nav.tab } set: { nav.select($0) }) {
             page(.home) { HomeView() }.tabItem { Label("Home", systemImage: "house.fill") }.tag(Tab.home)
             page(.search) { SearchView() }.tabItem { Label("Search", systemImage: "magnifyingglass") }.tag(Tab.search)
             page(.library) { LibraryView() }.tabItem { Label("Library", systemImage: "square.stack.fill") }.tag(Tab.library)
